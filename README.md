@@ -97,6 +97,7 @@ service {
   strict_evaluation true
   require_tests true
   require_activation_approval true
+  policy_fabric_min_examples 20
 
   runtime {
     fixed_time "2026-05-26T00:00:00Z"
@@ -128,6 +129,7 @@ For the native Condition policy platform features, read:
 - `examples/http-auth-guard`
 - `examples/complete-platform`
 - `examples/anomaly-detection`
+- `examples/evidence-adaptive-policy` for evidence resolution, composable controls, labeled outcomes, and adaptive revisions.
 
 These cover policy packages, contracts, action catalogs, route catalogs, overlays, lifecycle phases, request/response envelopes, response classification, stateful chains, composite watches, decay/cooldown/reset behavior, action delivery, incidents, route coverage, and lifecycle tests.
 

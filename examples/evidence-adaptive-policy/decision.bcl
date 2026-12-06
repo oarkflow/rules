@@ -1,0 +1,95 @@
+bcl { version "1.0" strict true }
+version "1"
+
+decision_table "authorize_transfer" {
+  default deny
+  row "default-deny" {
+    when { request.amount >= 0 }
+    then { outcome { decision deny } }
+  }
+}
+
+policy_fabric "payments" {
+  invariant "sanctions_block" {
+    when { evidence.sanctions.match == true }
+    require "action == deny"
+    reason "sanctions match"
+  }
+
+  cell "transfer_guard" {
+    scope {
+      decision "authorize_transfer"
+      route "payments_authorize"
+    }
+
+    evidence "account_velocity" {
+      from "state.transfers_1h"
+      reliability 0.9
+      freshness "5m"
+    }
+
+    evidence "device_trust" {
+      from "context.device"
+      reliability 0.7
+      freshness "1m"
+    }
+
+    evidence "sanctions" {
+      from "context.sanctions"
+      reliability 1
+      freshness "5m"
+    }
+
+    control "step_up_high_velocity" {
+      condition { evidence.account_velocity.value >= 100 && evidence.device_trust.trusted == false }
+      require "action step_up"
+      obligation "record_reason"
+      reason "transfer_velocity_and_device_risk"
+      priority 10
+    }
+  }
+
+  cell "adaptive_guard" {
+    scope {
+      decision "authorize_transfer"
+      route "payments_authorize"
+    }
+
+    evidence "account_velocity" {
+      from "state.transfers_1h"
+      reliability 0.9
+      freshness "5m"
+    }
+
+    evidence "device_trust" {
+      from "context.device"
+      reliability 0.7
+      freshness "1m"
+    }
+
+    evidence "sanctions" {
+      from "context.sanctions"
+      reliability 1
+      freshness "5m"
+    }
+
+    control "step_up_adaptive_velocity" {
+      condition { evidence.account_velocity.value >= 100 && evidence.device_trust.trusted == false }
+      require "action step_up"
+      obligation "record_reason"
+      reason "adaptive_transfer_velocity_and_device_risk"
+      priority 20
+    }
+
+    adaptation {
+      mode "automatic"
+      feedback "outcome.label"
+      objective "minimize_fraud_loss"
+      editable ["evidence_thresholds", "condition_structure", "control_priority"]
+      preserve ["sanctions_block"]
+      evaluate "shadow"
+      promote "automatic"
+      rollback_on ["invariant_violation", "error_budget_exceeded"]
+    }
+  }
+}

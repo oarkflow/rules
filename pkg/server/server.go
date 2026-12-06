@@ -157,7 +157,7 @@ func defaultRoles() []*authz.Role {
 	return []*authz.Role{
 		{ID: "condition-admin", Name: "Condition Admin", Permissions: perms([]string{"GET", "POST", "PUT", "DELETE"}, "route:*")},
 		{ID: "condition-publisher", Name: "Condition Publisher", Permissions: perms([]string{"GET", "POST"}, "route:POST:/v1/definitions", "route:POST:/v1/definitions/validate", "route:GET:/v1/definitions/:name/versions", "route:POST:/v1/definitions/:name/versions/:version/approve", "route:POST:/v1/definitions/:name/versions/:version/activate", "route:POST:/v1/definitions/:name/disable", "route:POST:/v1/definitions/:name/enable", "route:POST:/v1/definitions/:name/rollback", "route:POST:/v1/reload")},
-		{ID: "condition-operator", Name: "Condition Operator", Permissions: perms([]string{"GET", "POST"}, "route:GET:/v1/definitions", "route:GET:/v1/definitions/:name", "route:POST:/v1/definitions/:name/evaluate", "route:POST:/v1/definitions/:name/chains/:chain/evaluate", "route:POST:/v1/definitions/:name/lifecycles/:lifecycle/evaluate", "route:POST:/v1/definitions/:name/tests", "route:POST:/v1/definitions/:name/gates", "route:POST:/v1/definitions/:name/workflows/:workflow/start", "route:POST:/v1/workflows/:id/advance", "route:POST:/v1/workflows/tick", "route:POST:/v1/actions/retry", "route:GET:/v1/workflows", "route:GET:/v1/workflows/:id")},
+		{ID: "condition-operator", Name: "Condition Operator", Permissions: perms([]string{"GET", "POST"}, "route:GET:/v1/definitions", "route:GET:/v1/definitions/:name", "route:POST:/v1/definitions/:name/evaluate", "route:POST:/v1/definitions/:name/chains/:chain/evaluate", "route:POST:/v1/definitions/:name/lifecycles/:lifecycle/evaluate", "route:GET:/v1/definitions/:name/fabrics/:fabric", "route:POST:/v1/definitions/:name/fabrics/:fabric/evaluate", "route:POST:/v1/definitions/:name/fabrics/:fabric/outcomes", "route:POST:/v1/definitions/:name/fabrics/:fabric/adapt", "route:POST:/v1/definitions/:name/fabrics/:fabric/rollback", "route:GET:/v1/definitions/:name/fabrics/:fabric/history", "route:POST:/v1/definitions/:name/tests", "route:POST:/v1/definitions/:name/gates", "route:POST:/v1/definitions/:name/workflows/:workflow/start", "route:POST:/v1/workflows/:id/advance", "route:POST:/v1/workflows/tick", "route:POST:/v1/actions/retry", "route:GET:/v1/workflows", "route:GET:/v1/workflows/:id")},
 		{ID: "condition-simulator", Name: "Condition Simulator", Permissions: perms([]string{"POST"}, "route:POST:/v1/definitions/:name/simulate", "route:POST:/v1/definitions/:name/compare", "route:POST:/v1/definitions/:name/explain", "route:POST:/v1/definitions/:name/canary", "route:POST:/v1/definitions/:name/mutation-test")},
 		{ID: "condition-auditor", Name: "Condition Auditor", Permissions: perms([]string{"GET", "POST", "PUT"}, "route:GET:/v1/readiness", "route:GET:/v1/audits", "route:GET:/v1/audits/:id", "route:POST:/v1/audits/verify", "route:GET:/v1/actions", "route:GET:/v1/incidents", "route:PUT:/v1/incidents/:id", "route:GET:/v1/reports", "route:GET:/v1/metrics", "route:GET:/v1/metrics/histograms", "route:GET:/v1/definitions/:name/ir")},
 	}
@@ -353,6 +353,84 @@ func (s *Server) evaluateLifecycle(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.service.EvaluateLifecycle(r.Context(), r.PathValue("name"), r.PathValue("lifecycle"), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "lifecycle_evaluate_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) evaluatePolicyFabric(w http.ResponseWriter, r *http.Request) {
+	var req rules.PolicyFabricEvaluateRequest
+	if !decodeJSON(w, r, s.maxBody, &req) {
+		return
+	}
+	resp, err := s.service.EvaluatePolicyFabric(r.Context(), r.PathValue("name"), r.PathValue("fabric"), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "fabric_evaluate_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) activePolicyFabricRevision(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.service.ActivePolicyFabricRevision(r.Context(), r.PathValue("name"), r.PathValue("fabric"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "fabric_revision_failed", err.Error())
+		return
+	}
+	if resp == nil {
+		writeError(w, http.StatusNotFound, "fabric_revision_not_found", "no adaptive revision has been activated")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) recordPolicyOutcome(w http.ResponseWriter, r *http.Request) {
+	var req rules.PolicyOutcomeRequest
+	if !decodeJSON(w, r, s.maxBody, &req) {
+		return
+	}
+	req.Definition, req.Fabric = r.PathValue("name"), r.PathValue("fabric")
+	if err := s.service.RecordPolicyOutcome(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, "fabric_outcome_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"recorded": true})
+}
+
+func (s *Server) adaptPolicyFabric(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MinExamples int `json:"min_examples,omitempty"`
+	}
+	if r.Body != nil && r.ContentLength != 0 && !decodeJSON(w, r, s.maxBody, &req) {
+		return
+	}
+	resp, err := s.service.AdaptPolicyFabric(r.Context(), r.PathValue("name"), r.PathValue("fabric"), req.MinExamples)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "fabric_adaptation_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) rollbackPolicyFabric(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeJSON(w, r, s.maxBody, &req) {
+		return
+	}
+	resp, err := s.service.RollbackPolicyFabric(r.Context(), r.PathValue("name"), r.PathValue("fabric"), req.Reason)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "fabric_rollback_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) policyFabricHistory(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.service.PolicyFabricHistory(r.Context(), r.PathValue("name"), r.PathValue("fabric"), 100)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "fabric_history_failed", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)

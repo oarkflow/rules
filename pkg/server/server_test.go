@@ -249,6 +249,47 @@ func TestServerEvaluatePopulatesRuntimeContextFromHeaders(t *testing.T) {
 	}
 }
 
+func TestServerPolicyFabricEvaluateRoute(t *testing.T) {
+	svc := rules.NewService(storage.NewMemoryStore(), rules.Config{})
+	source := `bcl { version "1.0" strict true }
+version "1"
+decision_table "access" {
+  default deny
+  row "deny" { when { request.id == 1 } then { decision deny } }
+}
+policy_fabric "payments" {
+  cell "guard" {
+    scope { decision "access" }
+    evidence "signal" { from "context.signal" reliability 1 }
+    control "allow_signal" {
+      condition { evidence.signal.value == true }
+      require "action allow"
+      reason "trusted signal"
+    }
+  }
+}`
+	if _, err := svc.Publish(context.Background(), rules.PublishRequest{Name: "api-fabric", Version: "1", Source: source}); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(svc).Handler()
+	body, _ := json.Marshal(rules.PolicyFabricEvaluateRequest{Decision: "access", Input: map[string]any{"context": map[string]any{"signal": true}}})
+	req := httptest.NewRequest(http.MethodPost, "/v1/definitions/api-fabric/fabrics/payments/evaluate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Roles", "condition-operator")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("fabric evaluate status %d: %s", response.Code, response.Body.String())
+	}
+	var result rules.PolicyFabricResult
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Action != "allow" || result.Audit.ID == "" {
+		t.Fatalf("unexpected API result: %+v", result)
+	}
+}
+
 func TestServerEvaluateHeaderContextOverridesBodyContext(t *testing.T) {
 	svc := rules.NewService(storage.NewMemoryStore(), rules.Config{})
 	handler := New(svc).Handler()

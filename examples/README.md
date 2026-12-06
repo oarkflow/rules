@@ -7,12 +7,15 @@ These examples are intentionally self-contained. Each directory is a small domai
 
 ## Start With the Comprehensive Examples
 
+For the adaptive policy model, see [`evidence-adaptive-policy`](evidence-adaptive-policy/README.md). It demonstrates evidence provenance, composable obligations, enforced invariants, outcome feedback, and automatic revision promotion.
+
 For a complete BCL-driven application, start with [`complete-platform`](complete-platform/README.md). It combines modular decision tables, route catalogs, action and output contracts, policy overlays, lifecycle phases, stateful chains, response classification, BCL scenarios, and a runnable Fiber host. The policy lives in `.bcl`; the Go app supplies facts and applies the returned enforcement response.
 
 Run it from the repository root:
 
 ```sh
 cd examples && go run ./complete-platform
+cd examples && go run ./evidence-adaptive-policy
 ```
 
 For operations and governance features such as signed publishing, durable retries, idempotency, workflow SLAs, mutation testing, and route import/export, continue with [`production-features`](production-features/README.md).

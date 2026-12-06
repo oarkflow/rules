@@ -5,6 +5,7 @@ This inventory maps the platform's documented surfaces to their implementation a
 | Capability | Implementation | Existing evidence | Follow-up |
 |---|---|---|---|
 | Decision evaluation, validation, simulation, compare, canary, mutation testing | `service.go`, BCL compiler/runtime | `service_test.go`, `production_features_test.go`, `benchmark_test.go` | Keep the acceptance matrix current as DSL behavior evolves. |
+| Evidence-driven policy fabrics, control composition, labeled outcomes, adaptive revisions, rollback | `policy_fabric.go`, `ir.go`, `pkg/server` | `policy_fabric_test.go`, `examples/evidence-adaptive-policy` | Add durable adapter conformance and adaptation worker operational metrics. |
 | Policy packages, action catalogs, output contracts, threat models | `contracts.go`, `governance.go`, `threat_model.go` | `service_test.go` contract and governance cases | Add cases when a new public DSL block is introduced. |
 | Routes, overlays, lifecycle phases, request/response facts | `lifecycle.go`, `analytics.go`, `pkg/routing` | lifecycle, routing, and server tests | Expand malformed-envelope and route-precedence cases as use cases emerge. |
 | Stateful chains, idempotent events, entity locking, quotas | `chain.go`, `service.go`, storage adapters | duplicate-ID, concurrent-update, tenant, and quota tests | Add process-restart idempotency cases for durable adapters. |

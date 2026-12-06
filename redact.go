@@ -16,11 +16,11 @@ var piiPatterns = []*regexp.Regexp{
 }
 
 type PIIRedactionConfig struct {
-	Enabled      bool     `json:"enabled,omitempty"`
-	Mask         string   `json:"mask,omitempty"`
-	Fields       []string `json:"fields,omitempty"`
-	MaxFieldDepth int     `json:"max_field_depth,omitempty"`
-	ExcludePaths []string `json:"exclude_paths,omitempty"`
+	Enabled       bool     `json:"enabled,omitempty"`
+	Mask          string   `json:"mask,omitempty"`
+	Fields        []string `json:"fields,omitempty"`
+	MaxFieldDepth int      `json:"max_field_depth,omitempty"`
+	ExcludePaths  []string `json:"exclude_paths,omitempty"`
 }
 
 var defaultRedactConfig = PIIRedactionConfig{

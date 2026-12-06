@@ -73,7 +73,7 @@ func run(args []string) error {
 		return runLifecycleEvaluate(args[1:])
 	case "routes-import":
 		return runRoutesImport(args[1:])
-	case "compact", "blast-radius", "incident-update", "workflow-start", "workflow-advance", "disable", "enable", "approve":
+	case "compact", "blast-radius", "incident-update", "workflow-start", "workflow-advance", "disable", "enable", "approve", "fabric-evaluate", "fabric-outcome", "fabric-adapt", "fabric-history", "fabric-rollback":
 		return runPlatformOperation(args[0], args[1:])
 	default:
 		usage()
@@ -95,6 +95,14 @@ func runPlatformOperation(command string, args []string) error {
 	inputPath := fs.String("input", "", "input JSON path")
 	candidate := fs.String("candidate", "", "candidate BCL path")
 	decision := fs.String("decision", "", "decision id")
+	fabric := fs.String("fabric", "", "policy fabric id")
+	routeID := fs.String("route", "", "route id")
+	evaluationID := fs.String("evaluation-id", "", "evaluation audit id")
+	label := fs.String("label", "", "trusted outcome label")
+	action := fs.String("action", "", "observed action")
+	cost := fs.Float64("cost", 0, "outcome loss weight")
+	minExamples := fs.Int("min-examples", 0, "minimum feedback examples for adaptation")
+	limit := fs.Int("limit", 100, "history row limit")
 	beforeText := fs.String("before", "", "retention cutoff RFC3339")
 	deleteOpen := fs.Bool("delete-open-incidents", false, "delete open incidents during compaction")
 	deleteActive := fs.Bool("delete-active-deliveries", false, "delete active deliveries during compaction")
@@ -120,6 +128,71 @@ func runPlatformOperation(command string, args []string) error {
 		return fs.Arg(index), nil
 	}
 	switch command {
+	case "fabric-evaluate":
+		definition, argErr := arg(0, "a definition")
+		if argErr != nil {
+			return argErr
+		}
+		if *fabric == "" {
+			return fmt.Errorf("fabric-evaluate requires --fabric id")
+		}
+		input, readErr := readOptionalInput(*inputPath)
+		if readErr != nil {
+			return readErr
+		}
+		result, err := svc.EvaluatePolicyFabric(ctx, definition, *fabric, rules.PolicyFabricEvaluateRequest{TenantID: *tenant, Decision: *decision, RouteID: *routeID, Input: input})
+		printJSON(result)
+		return err
+	case "fabric-outcome":
+		definition, argErr := arg(0, "a definition")
+		if argErr != nil {
+			return argErr
+		}
+		if *fabric == "" || *evaluationID == "" || *label == "" || *action == "" {
+			return fmt.Errorf("fabric-outcome requires --fabric, --evaluation-id, --label, and --action")
+		}
+		input, readErr := readOptionalInput(*inputPath)
+		if readErr != nil {
+			return readErr
+		}
+		err := svc.RecordPolicyOutcome(ctx, rules.PolicyOutcomeRequest{TenantID: *tenant, Definition: definition, Fabric: *fabric, EvaluationID: *evaluationID, Input: input, Label: *label, ActualAction: *action, Cost: *cost})
+		if err == nil {
+			printJSON(map[string]any{"recorded": true})
+		}
+		return err
+	case "fabric-adapt":
+		definition, argErr := arg(0, "a definition")
+		if argErr != nil {
+			return argErr
+		}
+		if *fabric == "" {
+			return fmt.Errorf("fabric-adapt requires --fabric id")
+		}
+		result, err := svc.AdaptPolicyFabric(ctx, definition, *fabric, *minExamples)
+		printJSON(result)
+		return err
+	case "fabric-history":
+		definition, argErr := arg(0, "a definition")
+		if argErr != nil {
+			return argErr
+		}
+		if *fabric == "" {
+			return fmt.Errorf("fabric-history requires --fabric id")
+		}
+		result, err := svc.PolicyFabricHistory(ctx, definition, *fabric, *limit)
+		printJSON(result)
+		return err
+	case "fabric-rollback":
+		definition, argErr := arg(0, "a definition")
+		if argErr != nil {
+			return argErr
+		}
+		if *fabric == "" || *reason == "" {
+			return fmt.Errorf("fabric-rollback requires --fabric id and --reason")
+		}
+		result, err := svc.RollbackPolicyFabric(ctx, definition, *fabric, *reason)
+		printJSON(result)
+		return err
 	case "compact":
 		before := time.Now().UTC()
 		if *beforeText != "" {
@@ -975,6 +1048,7 @@ type RuntimeConfig struct {
 		StrictValidation          bool   `json:"strict_validation" yaml:"strict_validation" bcl:"strict_validation"`
 		StrictEvaluation          bool   `json:"strict_evaluation" yaml:"strict_evaluation" bcl:"strict_evaluation"`
 		RequireTests              bool   `json:"require_tests" yaml:"require_tests" bcl:"require_tests"`
+		PolicyFabricMinExamples   int    `json:"policy_fabric_min_examples" yaml:"policy_fabric_min_examples" bcl:"policy_fabric_min_examples"`
 		RequireActivationApproval bool   `json:"require_activation_approval" yaml:"require_activation_approval" bcl:"require_activation_approval"`
 		Runtime                   struct {
 			AllowTime              bool                `json:"allow_time" yaml:"allow_time" bcl:"allow_time"`
@@ -1039,6 +1113,7 @@ func serviceConfig(cfg RuntimeConfig) rules.Config {
 		StrictValidation:          cfg.Service.StrictValidation,
 		StrictEvaluation:          cfg.Service.StrictEvaluation,
 		RequireTests:              cfg.Service.RequireTests,
+		PolicyFabricMinExamples:   cfg.Service.PolicyFabricMinExamples,
 		RequireActivationApproval: cfg.Service.RequireActivationApproval,
 		SignaturePolicy:           cfg.SignaturePolicy,
 		TrustedPublicKeys:         cfg.TrustedPublicKeys,
@@ -1136,6 +1211,11 @@ func usage() {
   canary <definition> --candidate candidate.bcl --dataset dataset [--max-changed 0] [--promote --promote-version 2]
   chain-evaluate <definition> <chain> [--event name --event-id id --entity key --input input.json]
   lifecycle-evaluate <definition> <lifecycle> --input request.json
+  fabric-evaluate <definition> --fabric id --decision id --route id --input facts.json
+  fabric-outcome <definition> --fabric id --evaluation-id id --label fraud --action step_up --input facts.json
+  fabric-adapt <definition> --fabric id [--min-examples 20]
+  fabric-history <definition> --fabric id
+  fabric-rollback <definition> --fabric id --reason error_budget_exceeded
   routes-import --input openapi.yaml [--catalog http --format bcl --output routes.bcl]
   compact [definition] [--before RFC3339]
   blast-radius <definition> --candidate candidate.bcl

@@ -19,6 +19,7 @@ type Config struct {
 	StrictEvaluation          bool                        `json:"strict_evaluation,omitempty"`
 	RequireActivationApproval bool                        `json:"require_activation_approval,omitempty"`
 	RequireTests              bool                        `json:"require_tests,omitempty"`
+	PolicyFabricMinExamples   int                         `json:"policy_fabric_min_examples,omitempty"`
 	Runtime                   RuntimePolicy               `json:"runtime,omitempty"`
 	Routes                    []routing.Route             `json:"routes,omitempty"`
 	ActionHandlers            map[string]ActionHandler    `json:"-"`

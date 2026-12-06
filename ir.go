@@ -67,6 +67,7 @@ type PolicyDependency struct {
 // runtime evaluation. It is also suitable for LSP, graph, diff and docs tools.
 type PolicyIR struct {
 	Packages     map[Symbol]PolicyPackageManifest `json:"packages,omitempty"`
+	Fabrics      map[Symbol]PolicyFabric          `json:"fabrics,omitempty"`
 	Decisions    map[Symbol]DecisionIR            `json:"decisions,omitempty"`
 	Chains       map[Symbol]ChainDefinition       `json:"chains,omitempty"`
 	Routes       map[Symbol][]routing.Route       `json:"routes,omitempty"`
@@ -82,6 +83,7 @@ var factReferencePattern = regexp.MustCompile(`\b(request|response|principal|rou
 func CompilePolicyIR(program *bcl.DecisionProgram) *PolicyIR {
 	ir := &PolicyIR{
 		Packages:    map[Symbol]PolicyPackageManifest{},
+		Fabrics:     map[Symbol]PolicyFabric{},
 		Decisions:   map[Symbol]DecisionIR{},
 		Chains:      map[Symbol]ChainDefinition{},
 		Routes:      map[Symbol][]routing.Route{},
@@ -97,6 +99,24 @@ func CompilePolicyIR(program *bcl.DecisionProgram) *PolicyIR {
 	ir.Diagnostics = append(ir.Diagnostics, diags...)
 	for _, item := range packages {
 		ir.Packages[Symbol(item.ID)] = item
+	}
+	fabrics, fabricDiags := PolicyFabrics(program)
+	ir.Diagnostics = append(ir.Diagnostics, fabricDiags...)
+	for _, fabric := range fabrics {
+		ir.Fabrics[Symbol(fabric.ID)] = fabric
+		for _, cell := range fabric.Cells {
+			if cell.Decision != "" {
+				ir.Dependencies = append(ir.Dependencies, PolicyDependency{From: Symbol(fabric.ID + "." + cell.ID), To: Symbol(cell.Decision), Kind: "fabric_decision"})
+			}
+			for _, evidence := range cell.Evidence {
+				ir.Dependencies = append(ir.Dependencies, PolicyDependency{From: Symbol(fabric.ID + "." + cell.ID), To: Symbol(evidence.From), Kind: "fabric_evidence"})
+			}
+			for _, control := range cell.Controls {
+				if control.Action != "" {
+					ir.Dependencies = append(ir.Dependencies, PolicyDependency{From: Symbol(fabric.ID + "." + cell.ID + "." + control.ID), To: Symbol(control.Action), Kind: "fabric_action"})
+				}
+			}
+		}
 	}
 	_, actions, diags := actionCatalogs(program)
 	ir.Diagnostics = append(ir.Diagnostics, diags...)

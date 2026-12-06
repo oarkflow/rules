@@ -19,6 +19,61 @@ Condition can be used for:
 
 ## Core Authoring Blocks
 
+### `policy_fabric`
+
+Composes scoped policy cells from explicit evidence, controls, obligations, and immutable invariants. Matching controls are resolved by priority (stable cell/control ID breaks ties); the winning action is returned with deduplicated obligations from every matched control. Invariants run after resolution and enforce their required action.
+
+```bcl
+policy_fabric "payments" {
+  invariant "sanctions_block" {
+    when { evidence.sanctions.match == true }
+    require "action == deny"
+    reason "sanctions match"
+  }
+
+  cell "transfer_guard" {
+    scope { decision "authorize_transfer" route "payments_authorize" }
+    evidence "velocity" { from "state.transfers_1h" reliability 0.9 freshness "5m" }
+    evidence "device" { from "context.device" reliability 0.7 freshness "1m" }
+
+    control "step_up" {
+      condition { evidence.velocity.value >= 100 && evidence.device.trusted == false }
+      require "action step_up"
+      obligation "record_reason"
+      reason "transfer_velocity_and_device_risk"
+    }
+
+    adaptation {
+      mode "automatic"
+      feedback "outcome.label"
+      objective "minimize_fraud_loss"
+      editable ["evidence_thresholds", "condition_structure", "control_priority"]
+      preserve ["sanctions_block"]
+      evaluate "shadow"
+      promote "automatic"
+      rollback_on ["invariant_violation", "error_budget_exceeded"]
+    }
+  }
+}
+```
+
+Evaluation returns the action, provenance and freshness for each evidence item, reason, matched control, obligations, active adaptive revision, and audit envelope. Evidence facts are read from the declared `from` paths. If an evidence value is an object with `value` and `observed_at`, the evaluator unwraps its value and applies the freshness limit.
+
+`RecordPolicyOutcome` accepts explicit labeled feedback tied to an evaluation audit ID; use `actual_action: "none"` when no fabric control matched. Once `PolicyFabricMinExamples` outcomes are recorded (default 20), the service queues an out-of-band adaptation worker. `AdaptPolicyFabric` can also be called by a scheduler or operator: it creates bounded threshold and condition candidates, replays recorded outcomes, and automatically promotes only when loss falls and preserved invariants remain present. `minimize_fraud_loss` uses cost-weighted mismatch averaged across outcome labels; `minimize_action_mismatch` uses an unweighted mismatch rate. A later adaptation run automatically restores the parent revision if its weighted loss regresses. `RollbackPolicyFabric` also supports an explicit rollback reason declared by the policy.
+
+The HTTP API provides:
+
+- `POST /v1/definitions/{name}/fabrics/{fabric}/evaluate`
+- `GET /v1/definitions/{name}/fabrics/{fabric}` for the active adaptive revision
+- `POST /v1/definitions/{name}/fabrics/{fabric}/outcomes`
+- `POST /v1/definitions/{name}/fabrics/{fabric}/adapt`
+- `GET /v1/definitions/{name}/fabrics/{fabric}/history`
+- `POST /v1/definitions/{name}/fabrics/{fabric}/rollback`
+
+Matching CLI commands are `fabric-evaluate`, `fabric-outcome`, `fabric-adapt`, `fabric-history`, and `fabric-rollback`.
+
+See `examples/evidence-adaptive-policy` for a runnable feedback and promotion flow.
+
 ### `policy_package`
 
 Declares who owns a policy bundle and what capabilities it expects.

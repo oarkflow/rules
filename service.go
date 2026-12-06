@@ -70,6 +70,9 @@ func NewService(store storage.Store, cfg Config) *Service {
 	if cfg.MaxRequestBytes == 0 {
 		cfg.MaxRequestBytes = 1 << 20
 	}
+	if cfg.PolicyFabricMinExamples <= 0 {
+		cfg.PolicyFabricMinExamples = 20
+	}
 	return &Service{store: store, cfg: cfg, latencies: map[string][]float64{}, latencyNext: map[string]int{}}
 }
 
